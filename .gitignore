@@ -1,0 +1,14 @@
+target/
+*.class
+*.jar
+*.log
+venv/
+__pycache__/
+*.py[cod]
+chroma_db/
+.env
+node_modules/
+dist/
+.vscode/
+.idea/
+Thumbs.db
