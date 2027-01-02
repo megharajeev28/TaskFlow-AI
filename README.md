@@ -1,110 +1,376 @@
-# TaskFlow AI
+# TaskFlow AI – Concurrent Job Scheduling & Execution Platform
 
-A full-stack distributed task scheduling platform with priority execution, multi-worker pooling, exponential-backoff retries, dead-letter handling, and a decoupled RAG assistant for documentation Q&A and failure log analysis.
+A full-stack asynchronous job execution and monitoring platform built with **Java, Spring Boot, React, and Python**. TaskFlow enables job submission, concurrent execution, worker coordination, automatic retry handling, failure tracking, and documentation-based assistance through a RAG-inspired service.
 
-## Features
+The project explores core backend engineering concepts including concurrency, asynchronous processing, task lifecycle management, fault handling, REST API development, database persistence, and service integration.
 
-- **Priority & FIFO Scheduling**: Supports `CRITICAL`, `HIGH`, `NORMAL`, and `LOW` priorities with FIFO tie-breaking.
-- **Asynchronous Worker Pool**: Three simulated workers (`worker-1`, `worker-2`, `worker-3`) claim and execute jobs concurrently with round-robin handoff.
-- **Exponential-Backoff Retries**: Failed jobs automatically reschedule with `2^(attempt - 1) * 400ms` backoff (`400ms` → `800ms` → `1600ms`).
-- **Dead-Letter Queue (`DEAD_LETTER`)**: Jobs that exhaust `maxRetries` transition cleanly to `DEAD_LETTER` for auditing.
-- **Timestamped Decision Logs**: Every job records creation, worker claims, failures, backoff intervals, and final state transitions.
-- **Live React Dashboard**: Dark-themed UI with 2-second auto-polling, job submission, failure simulation toggle, and a Decision Log inspector.
-- **Decoupled RAG Assistant**: Local FastAPI + ChromaDB microservice for semantic documentation Q&A and automated job failure log summaries.
+---
 
-## Architecture
+## Overview
 
-| Service | Tech Stack | Port | Description |
-| :--- | :--- | :--- | :--- |
-| **`taskflow-api`** | Java, Spring Boot, H2 Database | `8080` | REST API, H2 persistence, async worker pool, retry scheduler, and `decisionLog` recording |
-| **`taskflow-rag`** | Python, FastAPI, ChromaDB | `8000` | Local vector database indexing `taskflow_docs.md`, semantic Q&A, and failure log summarization |
-| **`taskflow-frontend`** | React, Vite, Tailwind CSS | `5173` | Live monitoring dashboard, job submission form, log modal, and RAG Assistant panel |
+TaskFlow provides a centralized interface to submit jobs, monitor their execution, inspect worker activity, and investigate execution failures.
+
+The platform consists of three main components:
+
+- **TaskFlow API:** Java Spring Boot backend responsible for job management, database persistence, asynchronous execution, and retry scheduling.
+- **TaskFlow Dashboard:** React frontend for job submission, execution monitoring, and decision-log inspection.
+- **TaskFlow AI Assistant:** Python FastAPI service integrated with ChromaDB for semantic documentation retrieval and rule-based job failure analysis.
+
+## Key Features
+
+### 1. Asynchronous Job Execution
+
+- Submit jobs through REST APIs without waiting for execution to finish.
+- Execute jobs asynchronously using a fixed-size thread pool.
+- Support concurrent job processing using three worker threads.
+- Track worker assignments and job execution states.
+
+### 2. Job Lifecycle Management
+
+- Manage job states including `PENDING`, `RUNNING`, `COMPLETED`, and `DEAD_LETTER`.
+- Maintain job metadata, retry counts, maximum retry limits, and creation timestamps.
+- Record timestamped execution events for monitoring and debugging.
+
+### 3. Automatic Retry Mechanism
+
+- Automatically retry failed jobs up to a configurable retry limit.
+- Implement exponential-backoff scheduling using `ScheduledExecutorService`.
+- Increase retry delays exponentially between consecutive attempts.
+- Resubmit eligible jobs to the worker pool after the scheduled delay.
+
+**Retry strategy:**
+
+The delay is calculated using:
+
+\[
+\text{Delay} = 400 \times 2^{(n-1)} \text{ ms}
+\]
+
+where \(n\) represents the retry number.
+
+| Retry number | Backoff delay |
+|---|---:|
+| 1 | 400 ms |
+| 2 | 800 ms |
+| 3 | 1600 ms |
+
+The configured `maxRetries` determines the number of retries allowed after the initial execution. For example, `maxRetries: 2` allows one initial attempt and up to two additional attempts.
+
+### 4. Dead-Letter Handling
+
+- Transition jobs to `DEAD_LETTER` after exhausting their retry allowance.
+- Preserve execution history for inspection.
+- Distinguish successful execution from jobs that exhaust their retries.
+
+### 5. Execution Decision Logs
+
+- Record job creation events.
+- Track worker assignments and execution attempts.
+- Log failures, retry decisions, backoff intervals, and final states.
+- Expose job-level execution history through the API.
+
+### 6. AI-Assisted Documentation & Failure Analysis
+
+- Index project documentation using ChromaDB.
+- Retrieve relevant documentation sections through semantic search.
+- Analyze execution logs using rule-based failure summaries.
+- Provide a separate FastAPI endpoint for documentation queries and job-context analysis.
+
+The current implementation focuses on semantic retrieval and rule-based analysis rather than LLM-generated failure explanations.
+
+### 7. Monitoring Dashboard
+
+- Submit new jobs through an interactive React interface.
+- Monitor execution status through automatic polling.
+- Configure job priority labels and retry limits.
+- Simulate job failures to test retry handling.
+- Inspect timestamped execution logs.
+- Query the TaskFlow AI Assistant for documentation and failure-related explanations.
+
+**V1 scheduling note:** Priority labels are accepted and stored as job metadata, but they do not currently determine execution order. Priority-aware scheduling is planned for V2.
+
+---
+
+## System Architecture
+
+<img width="800" alt="TaskFlow AI V1 System Architecture" src="https://github.com/user-attachments/assets/e4284cb3-ac61-45d2-a519-a5a150c70ad8" />
+
+*Figure 1. TaskFlow AI V1 – Architecture of the asynchronous job execution, retry management, monitoring, and documentation retrieval system.*
+
+### Job Execution Flow
+
+1. A user submits a job through the React dashboard.
+2. The Spring Boot controller receives the job request.
+3. The `JobService` creates and persists the job using Spring Data JPA.
+4. The job is submitted to the asynchronous worker pool.
+5. A worker picks up the job and updates its status to `RUNNING`.
+6. On successful execution, the job transitions to `COMPLETED`.
+7. On failure, the retry handler calculates an exponential-backoff delay.
+8. If retries remain, the job returns to `PENDING` and is scheduled for another execution.
+9. If the retry limit is exhausted, the job transitions to `DEAD_LETTER`.
+
+---
+
+## Technology Stack
+
+| Component | Technologies |
+|---|---|
+| Backend | Java, Spring Boot |
+| Concurrency | ExecutorService, ScheduledExecutorService |
+| Database | H2, Spring Data JPA |
+| Frontend | React, Vite, Tailwind CSS |
+| AI Service | Python, FastAPI |
+| Vector Database | ChromaDB |
+| API Communication | REST, JSON |
+| Build Tool | Maven |
+
+---
 
 ## Project Structure
 
 ```text
 TaskFlow/
-├── README.md
+│
+├── docs/
+│
 ├── taskflow-api/
 │   └── taskflow-api/
 │       ├── pom.xml
-│       ├── mvnw.cmd
-│       └── src/main/java/com/taskflow/taskflow_api/
-│           ├── TaskflowApiApplication.java
-│           ├── controller/JobController.java
-│           ├── entity/JobEntity.java
-│           ├── repository/JobRepository.java
-│           └── service/JobService.java
+│       ├── mvnw
+│       └── src/
+│           └── main/
+│               └── java/
+│                   └── com/taskflow/taskflow_api/
+│                       ├── controller/
+│                       │   └── JobController.java
+│                       ├── entity/
+│                       │   └── JobEntity.java
+│                       ├── repository/
+│                       │   └── JobRepository.java
+│                       └── service/
+│                           └── JobService.java
+│
+├── taskflow-backend/
+│   └── src/
+│       └── main/java/com/taskflow/
+│           ├── dispatcher/
+│           ├── model/
+│           ├── scheduler/
+│           ├── worker/
+│           └── Main.java
+│
+├── taskflow-frontend/
+│   ├── src/
+│   │   ├── App.jsx
+│   │   └── index.css
+│   ├── package.json
+│   └── vite.config.js
+│
 ├── taskflow-rag/
-│   ├── app/main.py
+│   ├── app/
+│   │   └── main.py
+│   ├── knowledge_base/
+│   │   └── taskflow_docs.md
 │   ├── chroma_db/
-│   └── knowledge_base/taskflow_docs.md
-└── taskflow-frontend/
-    ├── package.json
-    ├── vite.config.js
-    └── src/
-        ├── index.css
-        └── App.jsx
+│   └── requirements.txt
+│
+└── README.md
 ```
 
-## Running Locally
+**Note:** The standalone `taskflow-backend` module is retained in the repository. The Spring Boot application under `taskflow-api/taskflow-api` is the API backend used in the current run instructions.
 
-Start each service in its own PowerShell terminal from the `TaskFlow` root directory.
+---
 
-### 1. Spring Boot Backend (`:8080`)
+## Getting Started
+
+### Prerequisites
+
+Install the following:
+
+- Java version compatible with the project configuration in `pom.xml`.
+- Maven, or use the included Maven wrapper.
+- Python 3.10+.
+- Node.js and npm.
+
+### 1. Clone the Repository
+
+```bash
+git clone <YOUR_GITHUB_REPOSITORY_URL>
+cd TaskFlow
+```
+
+### 2. Start the Spring Boot Backend
+
+Open a terminal:
+
 ```powershell
-cd "C:\Users\Megha Rajeev\OneDrive\Desktop\TaskFlow\taskflow-api\taskflow-api"
+cd taskflow-api/taskflow-api
 .\mvnw.cmd spring-boot:run
 ```
-Wait until you see `Started TaskflowApiApplication` in the terminal.
 
-### 2. Python FastAPI RAG Service (`:8000`)
+Backend:
+
+`http://localhost:8080`
+
+### 3. Start the Python AI Assistant
+
+Open another terminal:
+
 ```powershell
-cd "C:\Users\Megha Rajeev\OneDrive\Desktop\TaskFlow\taskflow-rag"
+cd taskflow-rag
+python -m venv venv
 .\venv\Scripts\Activate.ps1
+pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
-Wait until you see `Uvicorn running on http://127.0.0.1:8000`.
 
-### 3. React + Vite Frontend (`:5173`)
-```powershell
-cd "C:\Users\Megha Rajeev\OneDrive\Desktop\TaskFlow\taskflow-frontend"
+AI Assistant:
+
+`http://localhost:8000`
+
+API documentation:
+
+`http://localhost:8000/docs`
+
+### 4. Start the React Frontend
+
+Open another terminal:
+
+```bash
+cd taskflow-frontend
+npm install
 npm run dev
 ```
-Open **`http://localhost:5173`** in your browser.
 
-## API Endpoints
+Dashboard:
 
-| Service | Method | Endpoint | Description |
-| :--- | :--- | :--- | :--- |
-| **Spring Boot** | `POST` | `/api/jobs` | Enqueue a job (`name`, `taskType`, `priority`, `maxRetries`, `simulateFailure`) |
-| **Spring Boot** | `GET` | `/api/jobs` | List all jobs with live status, assigned worker, and decision logs |
-| **Spring Boot** | `GET` | `/api/jobs/{id}` | Fetch a single job by ID |
-| **FastAPI RAG** | `GET` | `/health` | Check RAG service status and indexed markdown section count |
-| **FastAPI RAG** | `POST` | `/ask` | Query documentation (`question`) and optionally summarize a job log (`job_context`) |
+`http://localhost:5173`
 
-### Quick PowerShell API Tests
+---
 
-Submit a normal job:
-```powershell
-Invoke-RestMethod -Uri "http://localhost:8080/api/jobs" -Method Post -ContentType "application/json" `
-  -Body '{"name":"Report-Gen","taskType":"REPORT","priority":"CRITICAL","maxRetries":2,"simulateFailure":false}'
+## REST API Reference
+
+### Spring Boot API
+
+Base URL:
+
+`http://localhost:8080/api/jobs`
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/jobs` | Submit a new job |
+| GET | `/api/jobs` | Retrieve all jobs |
+| GET | `/api/jobs/{id}` | Retrieve a specific job |
+
+### Submit a Job
+
+**Request:**
+
+```json
+{
+  "name": "Report-Generation",
+  "taskType": "REPORT",
+  "priority": "CRITICAL",
+  "maxRetries": 2,
+  "simulateFailure": false
+}
 ```
 
-Fetch all jobs:
+**PowerShell:**
+
 ```powershell
-Invoke-RestMethod -Uri "http://localhost:8080/api/jobs"
+Invoke-RestMethod `
+  -Uri "http://localhost:8080/api/jobs" `
+  -Method POST `
+  -ContentType "application/json" `
+  -Body '{"name":"Report-Generation","taskType":"REPORT","priority":"CRITICAL","maxRetries":2,"simulateFailure":false}'
 ```
 
-Query the RAG assistant:
+### Retrieve All Jobs
+
 ```powershell
-Invoke-RestMethod -Uri "http://localhost:8000/ask" -Method Post -ContentType "application/json" `
-  -Body '{"question":"How does exponential backoff work?"}'
+Invoke-RestMethod `
+  -Uri "http://localhost:8080/api/jobs"
 ```
 
-## Testing Failure Retries & AI Log Analysis
+### Retrieve a Specific Job
 
-1. Open **`http://localhost:5173`**.
-2. In the **Submit New Job** form, enter a job name (e.g., `Fail-Test`), set **Max Retries** to `2`, and check **Simulate failure**.
-3. Click **Enqueue Job** and watch the job cycle `RUNNING → PENDING → RUNNING → PENDING → DEAD_LETTER` across `worker-1`, `worker-2`, and `worker-3` with `400ms` and `800ms` backoff.
-4. Click **Inspect** on the job row to view the timestamped `decisionLog`, then click **Explain with AI** to send the failure log directly to the **TaskFlow RAG Assistant**.
+```powershell
+Invoke-RestMethod `
+  -Uri "http://localhost:8080/api/jobs/1"
+```
+
+### FastAPI AI Assistant
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/health` | Check service health and indexed documentation |
+| POST | `/ask` | Retrieve documentation and analyze job context |
+
+**Example request:**
+
+```json
+{
+  "question": "How does exponential backoff work?",
+  "job_context": null
+}
+```
+
+---
+
+## Failure Simulation & Retry Testing
+
+TaskFlow supports controlled failure simulation to demonstrate its retry mechanism.
+
+1. Start the Spring Boot backend, Python AI Assistant, and React frontend.
+2. Open the dashboard.
+3. Submit a job with `simulateFailure` enabled.
+4. Configure `maxRetries` to `2`.
+5. Observe the job transition through its execution attempts.
+6. Inspect the timestamped decision log.
+7. Verify that the job reaches `DEAD_LETTER` after exhausting its retries.
+8. Use the AI Assistant to retrieve relevant documentation and analyze the job context.
+
+---
+
+## Engineering Concepts Demonstrated
+
+- Concurrent programming and thread pools.
+- Asynchronous job processing.
+- RESTful API design.
+- Database persistence and ORM.
+- Exponential-backoff retry strategies.
+- Job lifecycle management.
+- Fault handling and dead-letter processing.
+- Vector search and semantic retrieval.
+- Frontend-backend service integration.
+- Execution logging and debugging.
+
+---
+
+## Roadmap – TaskFlow V2
+
+The following improvements are planned and are not part of the current V1 implementation:
+
+- [ ] Priority-based scheduling using `PriorityBlockingQueue`.
+- [ ] FIFO ordering among jobs with equal priority.
+- [ ] Dedicated worker-consumer loops.
+- [ ] Thread-safe job claiming and execution.
+- [ ] Improved job lifecycle modelling using Java enums.
+- [ ] Structured execution logs.
+- [ ] Input validation and centralized exception handling.
+- [ ] PostgreSQL persistence.
+- [ ] Independent worker processes and message-broker integration.
+- [ ] Docker-based service deployment.
+- [ ] Automated unit and integration testing.
+- [ ] LLM-powered grounded failure explanations with source references.
+
+---
+
+## Project Goal
+
+TaskFlow is an exploration of backend systems engineering, focusing on how asynchronous workloads can be submitted, executed, monitored, and recovered from failures.
+
+The long-term objective is to evolve the prototype into a reliable distributed task execution platform with priority-aware scheduling, independently scalable workers, and intelligent execution observability.
+
+**Built with Java, Spring Boot, React, Python, FastAPI, and ChromaDB.**
